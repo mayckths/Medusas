@@ -30,7 +30,7 @@
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
 
-    <link rel="stylesheet" href="./styles.css?v=20261229b" />
+    <link rel="stylesheet" href="./styles.css?v=20261230a" />
 
     <!-- Apply bg mode immediately to avoid a flash on first paint -->
     <script>
@@ -114,9 +114,8 @@
             <span class="material-symbols-outlined m-icon">photo_library</span><span>Fotos</span>
             <span class="badge-unread" data-unread="fotos" hidden></span>
           </a>
-          <a href="#/triqui" data-route="#/triqui">
-            <span class="material-symbols-outlined m-icon">grid_3x3</span><span>Triqui</span>
-            <span class="badge-unread" data-unread="triqui" hidden></span>
+          <a href="#/gastos" data-route="#/gastos">
+            <span class="material-symbols-outlined m-icon">payments</span><span>Gastos</span>
           </a>
           <a href="#/viajes" data-route="#/viajes">
             <span class="material-symbols-outlined m-icon">flight_takeoff</span><span>Viajes</span>
@@ -137,8 +136,8 @@
         <a href="#/fotos" data-route="#/fotos" class="m-item">
           <span class="material-symbols-outlined m-icon">photo_library</span><span class="m-label">Fotos</span>
         </a>
-        <a href="#/triqui" data-route="#/triqui" class="m-item">
-          <span class="material-symbols-outlined m-icon">grid_3x3</span><span class="m-label">Triqui</span>
+        <a href="#/gastos" data-route="#/gastos" class="m-item">
+          <span class="material-symbols-outlined m-icon">payments</span><span class="m-label">Gastos</span>
         </a>
         <a href="#/viajes" data-route="#/viajes" class="m-item">
           <span class="material-symbols-outlined m-icon">flight_takeoff</span><span class="m-label">Viajes</span>
@@ -337,6 +336,49 @@
           <div class="right">
             <button class="btn ghost" data-close>Cancelar</button>
             <button class="btn primary" id="place-save">Guardar lugar</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- ==================== Gasto compartido ==================== -->
+    <dialog class="modal" id="dlg-expense">
+      <div class="modal-inner">
+        <div class="modal-head">
+          <h2 id="dlg-expense-title">Nuevo gasto</h2>
+          <button class="close-x" data-close><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="field">
+          <label for="expense-concept">Concepto</label>
+          <input type="text" id="expense-concept" placeholder="Ej: Mercado" maxlength="200" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="expense-amount">Valor (pesos)</label>
+          <input type="text" id="expense-amount" inputmode="numeric" placeholder="0" maxlength="15" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label>¿Quién pagó?</label>
+          <div class="expense-payer" id="expense-payer" role="radiogroup" aria-label="Quién pagó"></div>
+        </div>
+        <div class="field">
+          <label for="expense-split">Reparto</label>
+          <input type="range" id="expense-split" class="expense-split" min="0" max="100" step="5" value="50" />
+          <div class="expense-split-legend"><span id="expense-split-me"></span><span id="expense-split-other"></span></div>
+          <div class="expense-split-result" id="expense-split-result" aria-live="polite"></div>
+        </div>
+        <div class="field">
+          <label for="expense-date">Fecha</label>
+          <input type="date" id="expense-date" />
+        </div>
+        <div class="field">
+          <label class="check-label"><input type="checkbox" id="expense-settled" /> Ya está pagado</label>
+        </div>
+        <div class="modal-actions">
+          <div class="left"><span class="status" id="expense-status"></span></div>
+          <button class="btn danger" id="expense-delete" hidden>Eliminar</button>
+          <div class="right">
+            <button class="btn ghost" data-close>Cancelar</button>
+            <button class="btn primary" id="expense-save">Añadir gasto</button>
           </div>
         </div>
       </div>
@@ -577,6 +619,6 @@
       <div class="notif-list" id="notif-list"></div>
     </div>
 
-    <script type="module" src="./app.js?v=20261229b"></script>
+    <script type="module" src="./app.js?v=20261230a"></script>
   </body>
 </html>

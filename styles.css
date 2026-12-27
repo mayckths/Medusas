@@ -3972,6 +3972,7 @@ a.btn.icon-pill .material-symbols-outlined { font-size: 20px; }
   .places-search-row input,
   dialog.ui-dialog .ui-prompt-input,
   .chat-widget .chat-input input,
+  #expense-amount,
   .chat-widget .chat-search input,
   .modal-inner input.title,
   .note-editor-body input.title,
@@ -4105,43 +4106,80 @@ dialog.lightbox .lb-tag-chip button::before {
 .note-color-swatch:focus-visible { outline: 3px solid #cb825d; outline-offset: 2px; }
 .note-color-swatch .material-symbols-outlined { font-size: 20px; }
 
-/* ======== Triqui ======== */
-.triqui-panel {
-  max-width: 420px; margin: 0 auto;
-  background: #f9f6f0; color: #1c1c26;
-  border-radius: var(--radius-lg);
-  padding: 1.25rem;
-  display: flex; flex-direction: column; align-items: center; gap: 1rem;
+/* ======== Gastos (gastos compartidos) ======== */
+.expense-balance {
+  background: rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
+  padding: 1rem 1.2rem 1.05rem; margin-bottom: 1.2rem;
 }
-.triqui-score { display: flex; width: 100%; }
-.triqui-score-cell { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 0.1rem; }
-.triqui-score-cell + .triqui-score-cell { border-left: 1px solid rgba(28, 28, 38, 0.12); }
-.triqui-score-cell .n { font-size: 1.7rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
-.triqui-score-cell .l { font-size: 0.8rem; color: rgba(28, 28, 38, 0.7); }
-.triqui-status { margin: 0; font-weight: 600; text-align: center; color: rgba(28, 28, 38, 0.75); }
-.triqui-status.is-mine { color: #9a4f2c; }
-.triqui-board {
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
-  width: 100%; aspect-ratio: 1 / 1;
+.expense-balance .eb-label { font-size: 0.85rem; font-weight: 500; color: var(--text-dim); }
+.expense-balance .eb-value { font-size: 2.3rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.expense-balance .eb-sub { font-size: 0.8rem; color: var(--text-dim); margin-top: 0.15rem; }
+.expense-balance.tone-plus .eb-value { color: #8fd6a5; }
+.expense-balance.tone-minus .eb-value { color: #f0a58c; }
+
+/* The list is one cream card, same palette as the chat and the dialogs. */
+.expense-list {
+  --surface: #f9f6f0; --surface-alt: #efeae0; --surface-2: #e4dcce;
+  --text: #4a4542; --text-dim: rgba(74, 69, 66, 0.8);
+  --border: rgba(74, 69, 66, 0.14);
+  color-scheme: light; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  box-shadow: var(--shadow); overflow: hidden;
 }
-.triqui-cell {
-  border: 0; border-radius: 16px;
-  background: #ebe5d8;
-  font-family: 'Playfair Display', serif;
-  font-size: clamp(2.6rem, 14vw, 4rem); font-weight: 700; line-height: 1;
-  color: #1c1c26;
-  display: grid; place-items: center; padding: 0;
-  transition: background 0.15s ease, transform 0.1s ease;
+.expense-row { display: flex; align-items: center; gap: 0.2rem; padding: 0.35rem 0.9rem 0.35rem 0.3rem; }
+.expense-row + .expense-row { border-top: 1px solid var(--border); }
+.expense-check {
+  flex: none; width: 44px; height: 44px; padding: 0; display: grid; place-items: center;
+  background: transparent; border: 0; border-radius: 999px; color: var(--text-dim); cursor: pointer;
 }
-.triqui-board.can-play .triqui-cell:not(:disabled) { cursor: pointer; background: #e3dccb; }
-.triqui-board.can-play .triqui-cell:not(:disabled):hover { background: #d8cfba; }
-.triqui-board.can-play .triqui-cell:not(:disabled):active { transform: scale(0.96); }
-.triqui-cell:focus-visible { outline: 3px solid #cb825d; outline-offset: 2px; }
-.triqui-cell.is-x { color: #a8502c; }
-.triqui-cell.is-o { color: #1f5fa8; }
-.triqui-cell.is-win { background: #f3d9a4; }
-.triqui-new { align-self: stretch; justify-content: center; min-height: 44px; }
+.expense-check:hover { background: var(--surface-alt); color: var(--accent); }
+.expense-check .material-symbols-outlined { font-size: 26px; }
+.expense-row.settled .expense-check { color: #2f8f5b; }
+.expense-main {
+  flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; text-align: left;
+  background: transparent; border: 0; padding: 0.45rem 0.3rem; color: inherit; font: inherit; cursor: pointer;
+}
+.expense-concept { font-size: 0.98rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.expense-meta { font-size: 0.74rem; color: var(--text-dim); line-height: 1.3; } /* wraps: the date must not be cut off */
+.expense-amounts { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 0.1rem; font-variant-numeric: tabular-nums; }
+.expense-amounts b { font-size: 0.98rem; }
+.expense-amounts small { font-size: 0.72rem; color: var(--accent); font-weight: 600; }
+.expense-row.settled .expense-concept { text-decoration: line-through; text-decoration-color: rgba(74, 69, 66, 0.35); }
+.expense-row.settled .expense-main, .expense-row.settled .expense-amounts b { opacity: 0.6; }
+.expense-row.settled .expense-amounts small { color: #2f8f5b; }
+
+/* Editor */
+.expense-payer { display: flex; gap: 0.4rem; }
+.expense-payer button {
+  flex: 1 1 0; min-height: 42px; padding: 0.4rem 0.6rem;
+  background: var(--surface-alt); border: 1px solid var(--border); border-radius: 12px;
+  color: var(--text); font: inherit; font-size: 0.9rem; cursor: pointer;
+}
+.expense-payer button.active { background: var(--accent); border-color: transparent; color: var(--on-accent); font-weight: 600; }
+input.expense-split { width: 100%; height: 32px; margin: 0; accent-color: var(--accent); }
+.expense-split-legend { display: flex; justify-content: space-between; gap: 0.6rem; font-size: 0.8rem; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.expense-split-legend b { color: var(--text); }
+.expense-split-result { min-height: 1.2em; margin-top: 0.25rem; font-size: 0.84rem; font-weight: 600; color: var(--accent); }
+#expense-amount { font-variant-numeric: tabular-nums; font-size: 1.05rem; }
+/* the balance card on Inicio opens Gastos */
+.stats-widget .stat-cell[data-stat="balance"] { cursor: pointer; }
+.stats-widget .stat-cell[data-stat="balance"] .stat-value { white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  /* A money figure does not fit in a third of a phone screen: the
+     balance gets its own full-width row under the other cards. */
+  .stats-widget { flex-wrap: wrap; }
+  .stats-widget .stat-cell[data-stat="balance"] {
+    flex: 1 0 100%; order: 9;
+    flex-direction: row; align-items: baseline; justify-content: flex-start; gap: 0.55rem;
+    border-right: 0; border-top: 1px solid rgba(255, 255, 255, 0.08);
+    margin-top: 0.4rem; padding-top: 0.75rem;
+  }
+  .stats-widget .stat-cell[data-stat="balance"] .stat-value { font-size: 1.5rem; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .triqui-cell, .notes-fab { transition: none; }
+  .notes-fab { transition: none; }
 }

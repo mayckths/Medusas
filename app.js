@@ -497,6 +497,8 @@ const state = {
   places: [],
   chats: [],
   chatNotes: [],
+  expenses: [],
+  expensesReady: false,
   trips: [],
   tripDays: [],
   tripBookings: [],
@@ -614,7 +616,7 @@ async function registerServiceWorker() {
       if (e.data && e.data.type === 'medusas-navigate' && e.data.hash) location.hash = e.data.hash;
       // Llegó un push con la app abierta: el chat (o su aviso de no
       // leídos) se refresca ya en vez de esperar al siguiente sondeo.
-      if (e.data && e.data.type === 'medusas-push') reloadChats({ background: true });
+      if (e.data && e.data.type === 'medusas-push') { reloadChats({ background: true }); refreshExpensesIfOpen(); }
     });
   } catch (e) { console.warn('service worker no registrado', e); }
   return swRegistration;
@@ -894,7 +896,7 @@ async function loadAll() {
     { data: places },
     { data: chats },
     { data: chatNotes },
-    { data: triquiGames },
+    { data: expenses, error: expensesErr },
     { data: trips, error: tripsErr },
     { data: tripDays },
     { data: tripBookings },
@@ -909,7 +911,7 @@ async function loadAll() {
     // Notas rápidas = mensajes guardados (featured). Van aparte para que
     // no se pierdan cuando el mensaje sale de los últimos CHAT_PAGE.
     supabase.from('chats').select('*').eq('featured', true).order('created_at', { ascending: false }),
-    supabase.from('triqui_games').select('*').order('created_at', { ascending: false }).limit(200),
+    supabase.from('expenses').select('*').order('spent_on', { ascending: false }).order('created_at', { ascending: false }),
     supabase.from('trips').select('*').order('start_date', { ascending: true }),
     supabase.from('trip_days').select('*').order('day_number', { ascending: true }),
     supabase.from('trip_bookings').select('*').order('datetime', { ascending: true }),
@@ -921,8 +923,9 @@ async function loadAll() {
   state.chats = (chats || []).reverse();
   state.chatNotes = chatNotes || [];
   startChatBackground(); // tiempo real + aviso de no leídos en toda la app
-  // null = la tabla aún no existe (falta correr el SQL del juego).
-  state.triquiGames = triquiGames || null;
+  // expensesReady = false: la tabla aún no existe (falta correr el SQL de Gastos).
+  state.expenses = expenses || [];
+  state.expensesReady = !expensesErr;
   state.trips = trips || [];
   state.tripDays = tripDays || [];
   state.tripBookings = tripBookings || [];
@@ -962,7 +965,6 @@ function updateSidebarBadges() {
   const counts = {
     'home': 0,
     'notas': notifNotes,
-    'triqui': triquiMyTurn() ? 1 : 0,
     'fotos': state.photos.filter(isUnread).length,
   };
   counts.home = counts.notas + counts.fotos + chatUnreadCount();
@@ -1036,7 +1038,7 @@ async function router() {
       // Legacy public/private URLs collapse into a single notes view
       renderNotas(content);
       break;
-    case hash === '#/triqui': renderTriqui(content); break;
+    case hash === '#/gastos': renderGastos(content); break;
     case hash === '#/fotos': renderFotos(content); break;
     case hash.startsWith('#/fotos/album/'): renderAlbumDetail(content, hash.slice('#/fotos/album/'.length)); break;
     case hash === '#/viajes': renderViajes(content); break;
@@ -1071,7 +1073,7 @@ function rerenderCurrentPage() {
     case hash === '#/notas/publicas':
     case hash === '#/notas/privadas':
       renderNotas(content); break;
-    case hash === '#/triqui': renderTriqui(content); break;
+    case hash === '#/gastos': renderGastos(content); break;
     case hash === '#/fotos': renderFotos(content); break;
     case hash.startsWith('#/fotos/album/'): renderAlbumDetail(content, hash.slice('#/fotos/album/'.length)); break;
     case hash === '#/viajes': renderViajes(content); break;
@@ -1257,6 +1259,15 @@ function renderInicio(root) {
     else placesGrid.innerHTML = '<div class="empty">Aún no hay lugares.</div>';
   }
 
+  const balanceCell = $('[data-stat="balance"]');
+  if (balanceCell) {
+    balanceCell.setAttribute('role', 'link');
+    balanceCell.setAttribute('tabindex', '0');
+    balanceCell.title = 'Ver gastos';
+    const go = () => { location.hash = '#/gastos'; };
+    balanceCell.addEventListener('click', go);
+    balanceCell.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  }
   setupChatWidget();
   setupPhotoWidget();
   setupNotifBell();
@@ -1448,6 +1459,7 @@ function renderRelationshipStats() {
   const stats = [
     { key: 'featured-photos', label: 'Fotos destacadas', value: featuredPhotos },
     ...(nextTrip ? [nextTrip] : []),
+    ...(state.expensesReady ? [{ key: 'balance', ...expenseBalanceInfo() }] : []),
     { key: 'months', label: 'Meses juntos', value: months },
   ];
   return `
@@ -2959,152 +2971,301 @@ $('#flight-delete').addEventListener('click', async () => {
 });
 
 // ============================================================
-// Page: Triqui (tres en línea por turnos, cada uno en su celular)
-// Una fila de triqui_games por partida. X siempre empieza; quien empieza
-// se alterna entre partidas. El marcador sale del historial.
+// Las dos personas de la app
 // ============================================================
-const TRIQUI_LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
-function triquiWinLine(board) {
-  return TRIQUI_LINES.find(([a, b, c]) => board[a] !== '.' && board[a] === board[b] && board[b] === board[c]) || null;
-}
-function triquiPlayers() {
+function appPlayers() {
   const names = state._userAssets ? Object.keys(state._userAssets) : ['Jaime', 'Mayck'];
   const me = state.currentUser;
   return { me, partner: names.find(n => n !== me) || 'tu pareja' };
 }
-const triquiCurrent = () => (state.triquiGames && state.triquiGames[0]) || null;
-function triquiTurnName(g) { return g.turn === 'X' ? g.x_player : g.o_player; }
-function triquiMyTurn() {
-  const g = triquiCurrent();
-  return !!g && g.status === 'playing' && triquiTurnName(g) === state.currentUser;
+
+// ============================================================
+// Page: Gastos (gastos compartidos)
+// Una fila de expenses por gasto. Quien paga pone la plata; payer_pct es
+// el % que asume esa persona (50 por defecto) y la otra le debe el resto.
+// "Pagado" (settled) = la otra persona ya le devolvió su parte, así que
+// ese gasto deja de contar en el saldo.
+// ============================================================
+let expenseFilter = 'pending'; // 'pending' | 'settled'
+const expenseDraft = { id: null, paidBy: null };
+
+const fmtCOP = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CO')}`;
+const expenseOther = (e) => { const { me, partner } = appPlayers(); return e.paid_by === me ? partner : me; };
+// Lo que debe quien NO pagó.
+const expenseOwed = (e) => Math.round((Number(e.amount) || 0) * (100 - (Number(e.payer_pct) || 0)) / 100);
+function localTodayISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-async function triquiFetch() {
-  const { data, error } = await supabase.from('triqui_games').select('*').order('created_at', { ascending: false }).limit(200);
-  if (error) return false;
-  const changed = JSON.stringify(data) !== JSON.stringify(state.triquiGames);
-  state.triquiGames = data || [];
-  return changed;
-}
-
-async function triquiNewGame() {
-  const { me, partner } = triquiPlayers();
-  const last = triquiCurrent();
-  // Alterna quién empieza; la primera partida la abre quien la crea.
-  const starter = last ? (last.x_player === me ? partner : me) : me;
-  const other = starter === me ? partner : me;
-  const { error } = await supabase.from('triqui_games').insert({ x_player: starter, o_player: other });
-  if (error) { uiToast(`No se pudo crear la partida: ${error.message}`, { error: true }); return; }
-  await triquiFetch();
-  rerenderCurrentPage(); updateSidebarBadges();
-  notifyPartner({
-    title: 'Triqui: partida nueva',
-    body: starter === me ? `${me} empieza. Espera tu turno.` : `${me} te retó. ¡Empiezas tú!`,
-    hash: '#/triqui',
-  });
-}
-
-let triquiBusy = false;
-async function triquiPlay(index) {
-  const g = triquiCurrent();
-  if (triquiBusy || !g || g.status !== 'playing' || g.board[index] !== '.' || !triquiMyTurn()) return;
-  triquiBusy = true;
-  try {
-    const { me } = triquiPlayers();
-    const board = g.board.slice(0, index) + g.turn + g.board.slice(index + 1);
-    const won = !!triquiWinLine(board);
-    const draw = !won && !board.includes('.');
-    const patch = {
-      board,
-      turn: g.turn === 'X' ? 'O' : 'X',
-      status: won ? 'won' : draw ? 'draw' : 'playing',
-      winner: won ? me : null,
-      updated_at: new Date().toISOString(),
-    };
-    // El filtro por el tablero anterior evita pisar una jugada que llegó
-    // mientras tanto: si no coincide, no actualiza nada y se recarga.
-    const { data, error } = await supabase.from('triqui_games').update(patch)
-      .eq('id', g.id).eq('board', g.board).eq('status', 'playing').select('id');
-    if (error) throw error;
-    if (data && data.length) {
-      Object.assign(g, patch);
-      notifyPartner({
-        title: won ? `Triqui: ganó ${me} 🏆` : draw ? 'Triqui: empate' : 'Triqui: te toca',
-        body: won ? '¿Revancha?' : draw ? 'Nadie ganó esta vez.' : `${me} ya jugó.`,
-        hash: '#/triqui',
-      });
-    } else {
-      await triquiFetch();
-    }
-  } catch (e) {
-    uiToast(`No se pudo jugar: ${e.message || e}`, { error: true });
-  } finally {
-    triquiBusy = false;
+// Saldo de lo que está por pagar, visto desde mí: positivo = me deben.
+function expenseBalance() {
+  const me = state.currentUser;
+  let net = 0;
+  for (const e of state.expenses || []) {
+    if (e.settled) continue;
+    net += e.paid_by === me ? expenseOwed(e) : -expenseOwed(e);
   }
-  rerenderCurrentPage(); updateSidebarBadges();
+  return net;
+}
+function expenseBalanceInfo() {
+  const { partner } = appPlayers();
+  const net = expenseBalance();
+  if (net > 0) return { value: fmtCOP(net), label: `${partner} te debe`, tone: 'plus' };
+  if (net < 0) return { value: fmtCOP(-net), label: `Le debes a ${partner}`, tone: 'minus' };
+  return { value: fmtCOP(0), label: 'A paz y salvo', tone: 'zero' };
 }
 
-function renderTriqui(root) {
-  const { me, partner } = triquiPlayers();
-  if (state.triquiGames === null) {
-    root.innerHTML = `
-      <div class="page-head"><div><h1>Triqui</h1></div></div>
-      <div class="triqui-panel"><p class="triqui-status">Falta un paso para activar el juego: correr el SQL de Triqui en Supabase.</p></div>`;
+async function fetchExpenses() {
+  const { data, error } = await supabase.from('expenses').select('*')
+    .order('spent_on', { ascending: false }).order('created_at', { ascending: false });
+  state.expensesReady = !error;
+  if (!error) state.expenses = data || [];
+  return !error;
+}
+
+function renderGastos(root) {
+  root.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1>Gastos</h1>
+        <div class="sub">Lo que compartimos</div>
+      </div>
+      <button class="add-btn" id="expense-add-btn" type="button" title="Nuevo gasto" aria-label="Nuevo gasto"><span class="material-symbols-outlined">add</span></button>
+    </div>
+    <div id="expense-page"></div>
+  `;
+  $('#expense-add-btn').addEventListener('click', () => openExpenseEditor());
+  const page = $('#expense-page');
+  if (!state.expensesReady) {
+    page.innerHTML = '<div class="empty">Falta la tabla de gastos en Supabase — corre el SQL de configuración y recarga.</div>';
+    $('#expense-add-btn').disabled = true;
     return;
   }
-  const games = state.triquiGames;
-  const g = triquiCurrent();
-  const wins = (n) => games.filter(x => x.status === 'won' && x.winner === n).length;
-  const draws = games.filter(x => x.status === 'draw').length;
-  const line = g ? triquiWinLine(g.board) : null;
-  const myTurn = triquiMyTurn();
-  const myMark = g ? (g.x_player === me ? 'X' : 'O') : '';
-
-  let status = 'Aún no hay partidas. ¡Empieza la primera!';
-  if (g) {
-    if (g.status === 'playing') status = myTurn ? `Tu turno — juegas con ${myMark}` : `Turno de ${escapeHtml(triquiTurnName(g))}…`;
-    else if (g.status === 'draw') status = 'Empate 🤝';
-    else status = g.winner === me ? '¡Ganaste! 🏆' : `Ganó ${escapeHtml(g.winner || '')}`;
-  }
-
-  root.innerHTML = `
-    <div class="page-head"><div><h1>Triqui</h1></div></div>
-    <div class="triqui-panel">
-      <div class="triqui-score" aria-label="Marcador">
-        <div class="triqui-score-cell"><span class="n">${wins(me)}</span><span class="l">${escapeHtml(me)}</span></div>
-        <div class="triqui-score-cell"><span class="n">${draws}</span><span class="l">Empates</span></div>
-        <div class="triqui-score-cell"><span class="n">${wins(partner)}</span><span class="l">${escapeHtml(partner)}</span></div>
-      </div>
-      <p class="triqui-status ${myTurn ? 'is-mine' : ''}" role="status" aria-live="polite">${status}</p>
-      ${g ? `
-        <div class="triqui-board ${myTurn ? 'can-play' : ''}" id="triqui-board" role="grid" aria-label="Tablero">
-          ${g.board.split('').map((c, i) => `
-            <button type="button" class="triqui-cell ${c === 'X' ? 'is-x' : c === 'O' ? 'is-o' : ''} ${line && line.includes(i) ? 'is-win' : ''}"
-              data-i="${i}" ${c !== '.' || !myTurn ? 'disabled' : ''}
-              aria-label="Casilla ${i + 1}: ${c === '.' ? 'vacía' : c}">${c === '.' ? '' : c}</button>`).join('')}
-        </div>` : ''}
-      ${!g || g.status !== 'playing' ? `
-        <button class="btn primary triqui-new" id="triqui-new" type="button">
-          <span class="material-symbols-outlined">replay</span> ${g ? 'Nueva partida' : 'Empezar partida'}
-        </button>` : ''}
-    </div>`;
-
-  const boardEl = $('#triqui-board');
-  if (boardEl) boardEl.addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-i]');
-    if (b && !b.disabled) triquiPlay(Number(b.dataset.i));
-  });
-  const newBtn = $('#triqui-new');
-  if (newBtn) newBtn.addEventListener('click', async () => { newBtn.disabled = true; await triquiNewGame(); });
+  page.addEventListener('click', onExpenseClick);
+  renderExpenseBody();
 }
 
-// Mientras la página del juego está abierta y visible, consulta cada
-// pocos segundos por si el otro ya jugó.
-setInterval(async () => {
-  if (state.route !== '#/triqui' || document.visibilityState !== 'visible') return;
-  if (!state.currentUser || state.triquiGames === null || triquiBusy) return;
-  if (await triquiFetch()) { rerenderCurrentPage(); updateSidebarBadges(); }
-}, 4000);
+function renderExpenseBody() {
+  const page = $('#expense-page');
+  if (!page) return;
+  const { me } = appPlayers();
+  const all = state.expenses || [];
+  const pending = all.filter(e => !e.settled);
+  const settled = all.filter(e => e.settled)
+    .sort((a, b) => String(b.settled_at || b.spent_on).localeCompare(String(a.settled_at || a.spent_on)));
+  const bal = expenseBalanceInfo();
+  const list = expenseFilter === 'settled' ? settled : pending;
+  const pendingTotal = pending.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+
+  const row = (e) => {
+    const other = expenseOther(e);
+    const owed = expenseOwed(e);
+    const pct = Number(e.payer_pct) || 0;
+    const split = pct === 50 ? 'mitad y mitad' : `${escapeHtml(other)} pone ${100 - pct}%`;
+    const label = e.settled ? 'Marcar como por pagar' : 'Marcar como pagado';
+    const detail = e.settled
+      ? 'Pagado'
+      : owed > 0 ? `${other === me ? 'Debes' : `${escapeHtml(other)} debe`} ${fmtCOP(owed)}` : 'Nada que devolver';
+    return `
+      <div class="expense-row${e.settled ? ' settled' : ''}" data-id="${escapeHtml(String(e.id))}">
+        <button type="button" class="expense-check" data-toggle="${escapeHtml(String(e.id))}" role="checkbox" aria-checked="${!!e.settled}" aria-label="${label}" title="${label}">
+          <span class="material-symbols-outlined${e.settled ? ' filled' : ''}">${e.settled ? 'check_circle' : 'radio_button_unchecked'}</span>
+        </button>
+        <button type="button" class="expense-main" data-edit="${escapeHtml(String(e.id))}">
+          <span class="expense-concept">${escapeHtml(e.concept || 'Gasto')}</span>
+          <span class="expense-meta">Pagó ${escapeHtml(e.paid_by)} · ${split} · ${escapeHtml(fmtTripDate(e.spent_on))}</span>
+        </button>
+        <span class="expense-amounts"><b>${fmtCOP(e.amount)}</b><small>${detail}</small></span>
+      </div>`;
+  };
+
+  page.innerHTML = `
+    <div class="expense-balance tone-${bal.tone}">
+      <div class="eb-label">${escapeHtml(bal.label)}</div>
+      <div class="eb-value">${bal.value}</div>
+      <div class="eb-sub">${pending.length
+        ? `${pending.length} gasto${pending.length === 1 ? '' : 's'} por pagar · ${fmtCOP(pendingTotal)} en total`
+        : 'No hay gastos por pagar'}</div>
+    </div>
+    <div class="seg-tabs" id="expense-tabs">
+      <button class="seg-tab ${expenseFilter === 'pending' ? 'active' : ''}" data-filter="pending">Por pagar <span class="count">${pending.length}</span></button>
+      <button class="seg-tab ${expenseFilter === 'settled' ? 'active' : ''}" data-filter="settled">Pagados <span class="count">${settled.length}</span></button>
+    </div>
+    ${list.length
+      ? `<div class="expense-list">${list.map(row).join('')}</div>`
+      : `<div class="empty">${expenseFilter === 'settled' ? 'Aún no hay gastos pagados.' : (all.length ? 'Todo al día: no hay gastos por pagar.' : 'Aún no hay gastos. Añade el primero con el botón +.')}</div>`}
+  `;
+}
+
+function onExpenseClick(e) {
+  let el;
+  if ((el = e.target.closest('[data-filter]'))) { expenseFilter = el.dataset.filter; renderExpenseBody(); return; }
+  if ((el = e.target.closest('[data-toggle]'))) { toggleExpenseSettled(el.dataset.toggle); return; }
+  if ((el = e.target.closest('[data-edit]'))) { openExpenseEditor(state.expenses.find(x => String(x.id) === el.dataset.edit)); }
+}
+
+// Check de pagado / por pagar. Cambia al instante y se deshace si no guarda.
+async function toggleExpenseSettled(id) {
+  const e = (state.expenses || []).find(x => String(x.id) === String(id));
+  if (!e || e._saving) return;
+  const prev = { settled: e.settled, settled_at: e.settled_at };
+  const next = !e.settled;
+  e.settled = next;
+  e.settled_at = next ? new Date().toISOString() : null;
+  e._saving = true;
+  renderExpenseBody();
+  try {
+    const { data, error } = await supabase.from('expenses')
+      .update({ settled: e.settled, settled_at: e.settled_at }).eq('id', e.id).select('id');
+    if (error) throw error;
+    if (!data || !data.length) throw new Error('la base no guardó el cambio');
+    uiToast(next ? 'Marcado como pagado ✓' : 'Vuelve a estar por pagar');
+  } catch (err) {
+    console.error('expense settle', err);
+    Object.assign(e, prev);
+    uiToast(`No se pudo guardar: ${err.message || err}`, { error: true, duration: 5000 });
+  } finally {
+    delete e._saving;
+    renderExpenseBody();
+  }
+}
+
+// ---- Editor ----
+const dlgExpense = $('#dlg-expense');
+const expenseAmountValue = () => Number(String($('#expense-amount').value).replace(/\D/g, '')) || 0;
+
+function openExpenseEditor(expense) {
+  const { me, partner } = appPlayers();
+  expenseDraft.id = expense ? expense.id : null;
+  expenseDraft.paidBy = expense ? expense.paid_by : me;
+  $('#dlg-expense-title').textContent = expense ? 'Editar gasto' : 'Nuevo gasto';
+  $('#expense-concept').value = expense ? (expense.concept || '') : '';
+  $('#expense-amount').value = expense ? Math.round(Number(expense.amount) || 0).toLocaleString('es-CO') : '';
+  // El slider siempre es MI porcentaje, pague quien pague.
+  const payerPct = expense ? (Number(expense.payer_pct) || 0) : 50;
+  $('#expense-split').value = String(expenseDraft.paidBy === me ? payerPct : 100 - payerPct);
+  $('#expense-date').value = expense ? (expense.spent_on || localTodayISO()) : localTodayISO();
+  $('#expense-settled').checked = !!(expense && expense.settled);
+  $('#expense-delete').hidden = !expense;
+  $('#expense-save').textContent = expense ? 'Guardar' : 'Añadir gasto';
+  $('#expense-payer').innerHTML = [me, partner].map(n =>
+    `<button type="button" role="radio" data-payer="${escapeHtml(n)}">${escapeHtml(n === me ? `Yo (${n})` : n)}</button>`).join('');
+  setStatus($('#expense-status'), '');
+  syncExpenseEditor();
+  dlgExpense.showModal();
+  if (!expense) setTimeout(() => $('#expense-concept').focus(), 50);
+}
+
+// Refleja en el diálogo quién pagó y cuánto le toca a cada uno.
+function syncExpenseEditor() {
+  const { me, partner } = appPlayers();
+  $$('#expense-payer button').forEach(b => {
+    const on = b.dataset.payer === expenseDraft.paidBy;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-checked', String(on));
+  });
+  const amount = expenseAmountValue();
+  const myPct = Number($('#expense-split').value);
+  const mine = Math.round(amount * myPct / 100);
+  $('#expense-split-me').innerHTML = `<b>Tú ${myPct}%</b>${amount ? ` · ${fmtCOP(mine)}` : ''}`;
+  $('#expense-split-other').innerHTML = `<b>${escapeHtml(partner)} ${100 - myPct}%</b>${amount ? ` · ${fmtCOP(amount - mine)}` : ''}`;
+  const iPaid = expenseDraft.paidBy === me;
+  const owed = iPaid ? amount - mine : mine;
+  $('#expense-split-result').textContent = !amount ? ''
+    : owed === 0 ? 'Nadie le debe nada a nadie.'
+    : iPaid ? `${partner} te debe ${fmtCOP(owed)}.` : `Le debes ${fmtCOP(owed)} a ${partner}.`;
+}
+
+$('#expense-payer').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-payer]');
+  if (!b) return;
+  expenseDraft.paidBy = b.dataset.payer;
+  syncExpenseEditor();
+});
+$('#expense-split').addEventListener('input', syncExpenseEditor);
+$('#expense-amount').addEventListener('input', (e) => {
+  // Solo dígitos, con los puntos de miles mientras se escribe.
+  const n = expenseAmountValue();
+  e.target.value = n ? n.toLocaleString('es-CO') : '';
+  setStatus($('#expense-status'), ''); // ya está corrigiendo: fuera el aviso
+  syncExpenseEditor();
+});
+$('#expense-concept').addEventListener('input', () => setStatus($('#expense-status'), ''));
+
+$('#expense-save').addEventListener('click', async () => {
+  const { me, partner } = appPlayers();
+  const status = $('#expense-status');
+  const concept = $('#expense-concept').value.trim();
+  const amount = expenseAmountValue();
+  if (!concept) { setStatus(status, 'Escribe el concepto', true); $('#expense-concept').focus(); return; }
+  if (!amount) { setStatus(status, 'Escribe el valor', true); $('#expense-amount').focus(); return; }
+  const myPct = Number($('#expense-split').value);
+  const paidBy = expenseDraft.paidBy || me;
+  const settled = $('#expense-settled').checked;
+  const prev = expenseDraft.id ? state.expenses.find(x => String(x.id) === String(expenseDraft.id)) : null;
+  const payload = {
+    concept,
+    amount,
+    paid_by: paidBy,
+    payer_pct: paidBy === me ? myPct : 100 - myPct,
+    spent_on: $('#expense-date').value || localTodayISO(),
+    settled,
+    // conserva la fecha en que se pagó si ya estaba pagado
+    settled_at: settled ? ((prev && prev.settled && prev.settled_at) || new Date().toISOString()) : null,
+  };
+  const btn = $('#expense-save');
+  btn.disabled = true;
+  setStatus(status, 'Guardando…');
+  try {
+    if (prev) {
+      const { data, error } = await supabase.from('expenses').update(payload).eq('id', prev.id).select('id');
+      if (error) throw error;
+      if (!data || !data.length) throw new Error('la base no guardó el cambio');
+    } else {
+      const { error } = await supabase.from('expenses').insert({ ...payload, created_by: me });
+      if (error) throw error;
+      const owed = expenseOwed(payload);
+      notifyPartner({
+        title: `${me} añadió un gasto`,
+        body: `${concept} · ${fmtCOP(amount)}` + (owed > 0 ? (paidBy === me ? ` · te toca ${fmtCOP(owed)}` : ` · ${me} te debe ${fmtCOP(owed)}`) : ''),
+        hash: '#/gastos',
+      });
+    }
+    await fetchExpenses();
+    if (!prev) expenseFilter = settled ? 'settled' : 'pending';
+    dlgExpense.close();
+    uiToast(prev ? 'Gasto actualizado ✓' : 'Gasto añadido ✓');
+    renderExpenseBody();
+  } catch (e) {
+    console.error('expense save', e);
+    setStatus(status, `Error al guardar: ${e.message || e}`, true);
+  } finally { btn.disabled = false; }
+});
+
+$('#expense-delete').addEventListener('click', async () => {
+  const e = (state.expenses || []).find(x => String(x.id) === String(expenseDraft.id));
+  if (!e) return;
+  if (!(await uiConfirm(`¿Eliminar "${e.concept}"? No se puede deshacer.`, { title: 'Eliminar gasto', confirmLabel: 'Eliminar', danger: true }))) return;
+  try {
+    const { data, error } = await supabase.from('expenses').delete().eq('id', e.id).select('id');
+    if (error) throw error;
+    if (!data || !data.length) throw new Error('la base no borró el gasto');
+    state.expenses = state.expenses.filter(x => x !== e);
+    dlgExpense.close();
+    uiToast('Gasto eliminado');
+    renderExpenseBody();
+  } catch (err) {
+    console.error('expense delete', err);
+    setStatus($('#expense-status'), `Error al eliminar: ${err.message || err}`, true);
+  }
+});
+
+// Llegó un aviso con Gastos abierto (la otra persona añadió uno): se actualiza.
+async function refreshExpensesIfOpen() {
+  if (state.route !== '#/gastos' || dlgExpense.open) return;
+  if (await fetchExpenses()) renderExpenseBody();
+}
 
 // ============================================================
 // Page: Fotos
@@ -5806,7 +5967,7 @@ let chatPlaying = null;     // archivo que suena
 
 const chatOnScreen = () => !!document.getElementById('chat-widget') && !document.hidden;
 const chatStacked = () => window.matchMedia('(max-width: 980px)').matches;
-const chatPartner = () => triquiPlayers().partner;
+const chatPartner = () => appPlayers().partner;
 const chatVoiceSupported = () => typeof MediaRecorder !== 'undefined' && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 const chatFmtSecs = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const chatFind = (id) => state.chats.find(m => String(m.id) === String(id)) || state.chatNotes.find(m => String(m.id) === String(id)) || null;
