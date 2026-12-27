@@ -2405,6 +2405,53 @@ dialog.lightbox .lb-tag-add .material-symbols-outlined { font-size: 14px; }
   .col-right .chat-widget { height: var(--chat-h, 480px); }
 }
 .chat-widget [hidden] { display: none !important; }
+/* ---- Full screen (phones / stacked layouts) ----
+   Opens when a text field of the chat is focused. Same card, fixed over
+   the page: who you are talking to on top, the conversation, and the
+   composer sitting right above the keyboard. Top and height follow the
+   visual viewport (set from JS), because on iOS the keyboard shrinks
+   only that, not the page. */
+body.chat-full-lock { overflow: hidden; }
+.chat-widget .chat-full-head { display: none; }
+@media (max-width: 980px) {
+  .chat-widget.is-full {
+    position: fixed; z-index: 60;
+    left: 0; right: 0; top: var(--vv-top, 0px);
+    width: auto; height: var(--vv-h, 100dvh);
+    border: 0; border-radius: 0; box-shadow: none;
+    padding-top: env(safe-area-inset-top, 0px);
+    /* the Inicio entrance animation must not offset or fade it */
+    animation: none !important; opacity: 1 !important; transform: none !important;
+  }
+  .chat-widget.is-full .chat-full-head {
+    flex: none; display: flex; align-items: center; gap: 0.55rem;
+    padding: 0.45rem 0.7rem 0.45rem 0.35rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .chat-widget.is-full .chat-full-head .chat-icon-btn { width: 40px; height: 40px; }
+  .chat-full-avatar {
+    flex: none; width: 36px; height: 36px; border-radius: 999px; overflow: hidden;
+    display: grid; place-items: center;
+    background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 0.95rem;
+  }
+  .chat-full-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .chat-full-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+  .chat-full-who b { font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-full-who small { font-size: 0.72rem; color: var(--text-dim); }
+  .chat-full-who small:empty { display: none; }
+  .chat-full-who small.is-typing { color: var(--accent); }
+  /* "escribiendo…" lives in the header here, so the row above the composer is not needed */
+  .chat-widget.is-full .chat-typing { display: none !important; }
+  .chat-widget.is-full .chat-body { padding: 0.8rem 0.8rem 0.6rem; }
+  .chat-widget.is-full .chat-bubble { max-width: 80%; font-size: 0.95rem; }
+  /* keep the composer clear of the home indicator while the keyboard is down */
+  .chat-widget.is-full:not(.kb-open) .chat-input,
+  .chat-widget.is-full:not(.kb-open) .chat-rec,
+  .chat-widget.is-full:not(.kb-open) .chat-sheet { padding-bottom: calc(0.55rem + env(safe-area-inset-bottom, 0px)); }
+  .chat-widget.is-full:not(.kb-open) .chat-notes,
+  .chat-widget.is-full:not(.kb-open) .chat-results { padding-bottom: calc(0.7rem + env(safe-area-inset-bottom, 0px)); }
+}
+
 .chat-widget .chat-head {
   padding: 0.5rem 0.55rem 0.5rem 0.6rem;
   border-bottom: 1px solid var(--border);
