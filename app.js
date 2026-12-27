@@ -1180,6 +1180,11 @@ function renderInicio(root) {
 
       <div class="col-right">
         <div class="chat-widget" id="chat-widget">
+          <div class="chat-full-head" id="chat-full-head">
+            <button type="button" class="chat-icon-btn" id="chat-full-back" aria-label="Volver a Inicio" title="Volver"><span class="material-symbols-outlined">arrow_back</span></button>
+            <span class="chat-full-avatar" id="chat-full-avatar" aria-hidden="true"></span>
+            <span class="chat-full-who"><b id="chat-full-name"></b><small id="chat-full-status"></small></span>
+          </div>
           <div class="chat-head">
             <div class="chat-tabs" role="tablist" aria-label="Secciones del chat">
               <button type="button" role="tab" data-tab="chat" id="chat-tab-chat">Chat<span class="chat-online" id="chat-online" hidden></span></button>
@@ -5774,6 +5779,8 @@ let chatNotifyState = 'ok';
 // de Inicio (que reconstruye el widget).
 let chatTab = 'chat';       // 'chat' | 'notes' | 'search'
 let chatStick = true;       // ¿la lista está abajo del todo?
+let chatFull = false;       // pantalla completa (teléfono), al tocar el campo de texto
+let chatFullSeen = { w: 0, h: 0 }; // mayor alto visible visto (para saber si hay teclado)
 let chatDraft = '';
 let chatBodyObserver = null;
 // Panel inferior: null | {type:'actions', id} | {type:'attach'} |
@@ -5891,6 +5898,7 @@ function setupChatWidget() {
   updateChatComposer();
   applyChatTab();
   sizeChatWidget();
+  applyChatFull();
   markIncomingChatsRead();
 
   $('#chat-form').addEventListener('submit', (e) => { e.preventDefault(); sendChatMessage(); });
@@ -5951,12 +5959,19 @@ function setupChatWidget() {
     chatSearchTimer = setTimeout(runChatSearch, 250);
   });
 
-  // Escape cierra el panel abierto o la búsqueda.
+  // Escape cierra el panel abierto, la búsqueda o la pantalla completa.
   root.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (chatSheet) { e.preventDefault(); setChatSheet(null); return; }
-    if (chatTab === 'search') { e.preventDefault(); chatTab = 'chat'; applyChatTab(); }
+    if (chatTab === 'search') { e.preventDefault(); chatTab = 'chat'; applyChatTab(); return; }
+    if (chatFull) { e.preventDefault(); setChatFull(false); }
   });
+
+  // Pantalla completa: se abre al tocar un campo de texto del chat y se
+  // queda abierta (aunque se cierre el teclado) hasta tocar "volver".
+  input.addEventListener('focus', () => setChatFull(true));
+  $('#chat-search-input').addEventListener('focus', () => setChatFull(true));
+  $('#chat-full-back').addEventListener('click', (e) => { e.stopPropagation(); setChatFull(false); });
 
   // Solo el scroll de la persona decide si "está abajo": mientras la
   // tarjeta se anima el alto cambia en cada cuadro y esos eventos de
@@ -6018,6 +6033,89 @@ function sizeChatWidget() {
   const h = Math.round(Math.max(320, Math.min(620, withPhoto, onEntry)));
   chat.style.setProperty('--chat-h', `${h}px`);
 }
+
+// ============================================================
+// Pantalla completa (teléfono)
+// Al tocar el campo de texto la tarjeta pasa a ocupar toda la pantalla:
+// encabezado con "volver", la conversación y el campo pegado al teclado.
+// Es la MISMA tarjeta con otra clase (no se mueve en el DOM), así el
+// campo no pierde el foco y el teclado no se cierra.
+//
+// En iOS el teclado no encoge la página, solo la zona visible
+// (visualViewport), así que el alto y la posición salen de ahí.
+// ============================================================
+function setChatFull(on) {
+  if (on && !chatStacked()) return; // en desktop el chat se queda en su columna
+  if (chatFull === on) return;
+  chatFull = on;
+  if (on) chatFullSeen = { w: 0, h: 0 };
+  applyChatFull();
+  if (!on) {
+    const root = document.getElementById('chat-widget');
+    if (root && root.contains(document.activeElement)) document.activeElement.blur();
+  }
+}
+
+function applyChatFull() {
+  const root = document.getElementById('chat-widget');
+  if (!root) chatFull = false;
+  document.body.classList.toggle('chat-full-lock', chatFull); // la página de atrás no se mueve
+  if (!root) return;
+  root.classList.toggle('is-full', chatFull);
+  syncChatFullViewport();
+  renderChatFullHead();
+  const body = document.getElementById('chat-body');
+  if (body && chatStick) body.scrollTop = body.scrollHeight;
+}
+
+function syncChatFullViewport() {
+  const root = document.getElementById('chat-widget');
+  if (!root || !chatFull) return;
+  const vv = window.visualViewport;
+  const h = vv ? vv.height : window.innerHeight;
+  const w = vv ? vv.width : window.innerWidth;
+  root.style.setProperty('--vv-top', `${vv ? vv.offsetTop : 0}px`);
+  root.style.setProperty('--vv-h', `${h}px`);
+  // ¿Teclado arriba? Se compara con el alto visible más grande visto con
+  // este ancho (al girar el teléfono se empieza de cero). Con el teclado
+  // arriba no hace falta dejar hueco para la barra de inicio.
+  if (w !== chatFullSeen.w) chatFullSeen = { w, h: 0 };
+  chatFullSeen.h = Math.max(chatFullSeen.h, h);
+  root.classList.toggle('kb-open', h < chatFullSeen.h - 120);
+}
+
+function renderChatFullHead() {
+  const name = document.getElementById('chat-full-name');
+  if (!name) return;
+  const partner = chatPartner();
+  name.textContent = partner;
+  const avatar = document.getElementById('chat-full-avatar');
+  const path = state._userAssets && state._userAssets[partner] && state._userAssets[partner].avatar;
+  avatar.innerHTML = path ? `<img src="${escapeHtml(publicAssetUrl(path))}" alt="" />` : escapeHtml(partner.slice(0, 1).toUpperCase());
+  const status = document.getElementById('chat-full-status');
+  status.textContent = chatPartnerTyping ? 'escribiendo…' : chatPartnerOnline ? 'en línea' : '';
+  status.classList.toggle('is-typing', chatPartnerTyping);
+}
+
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', syncChatFullViewport);
+  window.visualViewport.addEventListener('scroll', syncChatFullViewport);
+}
+window.addEventListener('resize', () => {
+  if (chatFull && !chatStacked()) setChatFull(false); // se giró / se agrandó la ventana
+  else syncChatFullViewport();
+});
+// Escape la cierra aunque el foco ya no esté dentro de la tarjeta (si la
+// tarjeta ya atendió la tecla, o hay un diálogo encima, no se toca).
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !chatFull || e.defaultPrevented || document.querySelector('dialog[open]')) return;
+  if (chatSheet) { setChatSheet(null); return; }
+  setChatFull(false);
+});
+// Salir de Inicio (p. ej. al abrir un viaje compartido) cierra la pantalla completa.
+window.addEventListener('hashchange', () => {
+  if (chatFull && (location.hash || '#/inicio') !== '#/inicio') { chatFull = false; applyChatFull(); }
+});
 
 function applyChatTab() {
   const root = $('#chat-widget');
@@ -6859,6 +6957,7 @@ function renderChatTyping() {
   if (!el) return;
   el.innerHTML = chatPartnerTyping ? `${escapeHtml(chatPartner())} está escribiendo<span class="chat-dots"><i></i><i></i><i></i></span>` : '';
   applyChatBottom();
+  renderChatFullHead();
 }
 
 function renderChatPresence() {
@@ -6867,6 +6966,7 @@ function renderChatPresence() {
   dot.hidden = !chatPartnerOnline;
   dot.title = `${chatPartner()} está en línea`;
   dot.setAttribute('aria-label', dot.title);
+  renderChatFullHead();
 }
 
 // Arranca lo que vive en toda la app (no solo en Inicio): tiempo real y
@@ -6890,6 +6990,7 @@ function stopChatBackground() {
   chatPlaying = null;
   stopChatRealtime();
   chatSheet = null; chatReplyTo = null; chatDraft = ''; chatTab = 'chat';
+  chatFull = false; applyChatFull();
   chatSearchQuery = ''; chatSearchResults = [];
 }
 
