@@ -1190,7 +1190,7 @@ function renderInicio(root) {
           <div class="chat-head">
             <div class="chat-tabs" role="tablist" aria-label="Secciones del chat">
               <button type="button" role="tab" data-tab="chat" id="chat-tab-chat">Chat<span class="chat-online" id="chat-online" hidden></span></button>
-              <button type="button" role="tab" data-tab="notes" id="chat-tab-notes">Notas rápidas<span class="chat-tab-count" id="chat-notes-count"></span></button>
+              <button type="button" role="tab" data-tab="notes" id="chat-tab-notes">Notas rápidas</button>
             </div>
             <button type="button" class="chat-icon-btn chat-search-btn" id="chat-search-btn" aria-label="Buscar en el chat" title="Buscar en el chat"><span class="material-symbols-outlined">search</span></button>
           </div>
@@ -1207,7 +1207,7 @@ function renderInicio(root) {
           <div class="chat-reply" id="chat-reply" hidden></div>
           <form class="chat-input" id="chat-form" autocomplete="off">
             <button type="button" class="chat-ghost-btn" id="chat-attach" aria-label="Foto, toque o compartir" title="Foto, toque o compartir"><span class="material-symbols-outlined">add_circle</span></button>
-            <input type="file" id="chat-photo-input" accept="image/*" hidden />
+            <input type="file" id="chat-photo-input" accept="image/*" multiple hidden />
             <input type="text" id="chat-input-field" maxlength="1000" enterkeyhint="send" aria-label="Mensaje" />
             <button type="button" class="chat-ghost-btn" id="chat-mic" aria-label="Grabar nota de voz" title="Grabar nota de voz" hidden><span class="material-symbols-outlined">mic</span></button>
             <button type="submit" id="chat-send" aria-label="Enviar" title="Enviar"><span class="material-symbols-outlined">arrow_upward</span></button>
@@ -1314,17 +1314,17 @@ function clampGridToOneRow(gridEl) {
 // viewport - that top - 16px breathing room. After scrolling, the
 // sticky positioning keeps the column at top:16 which leaves some
 // unused space at the bottom — acceptable tradeoff for always-fits.
-function fitColRightToViewport() {
+function fitColRightToViewport(fromResize) {
   const col = document.querySelector('.col-right');
   if (!col) return;
   col.style.height = '';
   col.style.maxHeight = '';
-  sizeChatWidget();
+  sizeChatWidget(fromResize === true);
 }
 if (!window._medusasColResizeWired) {
   window._medusasColResizeWired = true;
   window.addEventListener('resize', () => {
-    if (document.querySelector('.col-right')) fitColRightToViewport();
+    if (document.querySelector('.col-right')) fitColRightToViewport(true);
   });
 }
 
@@ -5907,7 +5907,7 @@ $$('dialog.modal').forEach(dlg => {
 //
 // La tabla chats solo tiene texto (body), así que todo lo que no es un
 // mensaje normal viaja como un body con forma "[[tipo:...]]":
-//   [[sticker:<archivo>]]            foto enviada como sticker
+//   [[photo:<archivo>]]              foto (los [[sticker:…]] antiguos se leen igual)
 //   [[voice:<archivo>]]              nota de voz
 //   [[share:photo|trip:<id>]]        tarjeta que abre una foto o un viaje
 //   [[nudge]]                        toque ("pensando en ti")
@@ -5921,9 +5921,9 @@ const CHAT_BG_POLL_MS = 30000;  // sondeo en otras secciones (solo para el aviso
 const CHAT_REACTIONS = ['❤️', '😂', '😮', '😢', '👍', '🪼'];
 const CHAT_VOICE_MAX_S = 120;
 const CHAT_NUDGE_COOLDOWN_MS = 10000;
-const CHAT_STICKER_PX = 512;    // lado mayor del sticker que se sube
+const CHAT_PHOTO_PX = 1600;     // lado mayor de una foto enviada por el chat
 
-const CHAT_STICKER_RE = /^\[\[sticker:(sticker-[0-9a-f-]{36}-(\d{1,4})x(\d{1,4})\.(?:jpg|png))\]\]$/;
+const CHAT_PHOTO_RE = /^\[\[(?:photo|sticker):((?:foto|sticker)-[0-9a-f-]{36}-(\d{1,5})x(\d{1,5})\.(?:jpg|jpeg|png|webp|gif))\]\]$/;
 const CHAT_VOICE_RE = /^\[\[voice:(voice-[0-9a-f-]{36}-(\d{1,3})s\.(?:m4a|webm|ogg))\]\]$/;
 const CHAT_REACT_RE = /^\[\[react:([\w-]{1,64}):([^\]\s:]{1,16})\]\]$/;
 const CHAT_SHARE_RE = /^\[\[share:(photo|trip):([\w-]{1,64})\]\]$/;
@@ -5945,7 +5945,7 @@ let chatFullSeen = { w: 0, h: 0 }; // mayor alto visible visto (para saber si ha
 let chatDraft = '';
 let chatBodyObserver = null;
 // Panel inferior: null | {type:'actions', id} | {type:'attach'} |
-// {type:'pick-photo'} | {type:'pick-trip'} | {type:'note-list', id}
+// {type:'note-list', id}
 let chatSheet = null;
 let chatReplyTo = null;     // id del mensaje al que se responde
 let chatSearchQuery = '';
@@ -5975,7 +5975,7 @@ const chatFind = (id) => state.chats.find(m => String(m.id) === String(id)) || s
 // ---- Tipos de mensaje ----
 function chatParse(body) {
   let x;
-  if ((x = CHAT_STICKER_RE.exec(body))) return { kind: 'sticker', path: x[1], w: Number(x[2]) || 1, h: Number(x[3]) || 1, cutout: x[1].endsWith('.png') };
+  if ((x = CHAT_PHOTO_RE.exec(body))) return { kind: 'photo', path: x[1], w: Number(x[2]) || 1, h: Number(x[3]) || 1 };
   if ((x = CHAT_VOICE_RE.exec(body))) return { kind: 'voice', path: x[1], secs: Number(x[2]) || 0 };
   if ((x = CHAT_REACT_RE.exec(body))) return { kind: 'react', target: x[1], emoji: x[2] };
   if ((x = CHAT_SHARE_RE.exec(body))) return { kind: 'share', what: x[1], ref: x[2] };
@@ -5998,7 +5998,7 @@ const chatVisible = () => state.chats.filter(m => chatP(m).kind !== 'react');
 // Texto corto que representa un mensaje (citas, avisos, notas, búsqueda).
 function chatPreview(m) {
   const p = chatP(m);
-  if (p.kind === 'sticker') return '📷 Foto';
+  if (p.kind === 'photo') return '📷 Foto';
   if (p.kind === 'voice') return `🎤 Nota de voz (${chatFmtSecs(p.secs)})`;
   if (p.kind === 'nudge') return '🪼 Toque';
   if (p.kind === 'share') {
@@ -6059,6 +6059,9 @@ function setupChatWidget() {
   updateChatComposer();
   applyChatTab();
   sizeChatWidget();
+  // Al cargar las fuentes cambian de alto el saludo y la barra inferior:
+  // se vuelve a medir para que la tarjeta termine donde debe.
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => sizeChatWidget());
   applyChatFull();
   markIncomingChatsRead();
 
@@ -6067,20 +6070,21 @@ function setupChatWidget() {
   // teléfono eso cierra el teclado después de cada mensaje.
   $('#chat-send').addEventListener('mousedown', (e) => e.preventDefault());
 
-  // "+" → adjuntar (foto, toque, compartir, stickers recientes)
+  // "+" → fotos o toque. Igual que el campo de texto, abre la pantalla completa.
   $('#chat-attach').addEventListener('click', (e) => {
     e.stopPropagation();
+    setChatFull(true);
     setChatSheet({ type: 'attach' });
   });
   const photoInput = $('#chat-photo-input');
-  photoInput.addEventListener('change', () => {
-    const file = photoInput.files && photoInput.files[0];
-    photoInput.value = ''; // permite volver a elegir la misma foto
-    if (file) sendChatSticker(file);
+  photoInput.addEventListener('change', async () => {
+    const files = Array.from(photoInput.files || []);
+    photoInput.value = ''; // permite volver a elegir las mismas fotos
+    for (const file of files) await sendChatPhoto(file); // de una en una, en orden
   });
 
-  // Nota de voz
-  $('#chat-mic').addEventListener('click', (e) => { e.stopPropagation(); startChatRecording(); });
+  // Nota de voz (también en pantalla completa)
+  $('#chat-mic').addEventListener('click', (e) => { e.stopPropagation(); setChatFull(true); startChatRecording(); });
   $('#chat-rec-cancel').addEventListener('click', (e) => { e.stopPropagation(); stopChatRecording(false); });
   $('#chat-rec-send').addEventListener('click', (e) => { e.stopPropagation(); stopChatRecording(true); });
 
@@ -6172,7 +6176,7 @@ function onChatListClick(e) {
   if ((el = hit('[data-note-to-notes]'))) { e.stopPropagation(); chatNoteToNotes(el.dataset.noteToNotes); return; }
   if ((el = hit('[data-note-to-list]'))) { e.stopPropagation(); setChatSheet({ type: 'note-list', id: el.dataset.noteToList }); return; }
   if ((el = hit('[data-note-id]'))) { e.stopPropagation(); toggleChatNote(el.dataset.noteId); return; }
-  if ((el = hit('.chat-sticker img, .chat-note img'))) openStickerViewer(el.currentSrc || el.src);
+  if ((el = hit('.chat-photo img, .chat-note img'))) openStickerViewer(el.currentSrc || el.src);
 }
 
 // ============================================================
@@ -6182,17 +6186,38 @@ function onChatListClick(e) {
 // (CSS). En desktop se calcula para que el chat y la foto de debajo
 // quepan juntos en la columna cuando queda pegada arriba, y para que el
 // campo de texto se vea sin hacer scroll al entrar.
-function sizeChatWidget() {
+let chatSizedFor = '';
+function sizeChatWidget(fromResize) {
   const chat = document.getElementById('chat-widget');
   if (!chat) return;
-  if (chatStacked()) { chat.style.removeProperty('--chat-h'); return; }
+  const clamp = (lo, v, hi) => Math.round(Math.max(lo, Math.min(hi, v)));
+  if (chatStacked()) {
+    // Teléfono: al entrar a Inicio la tarjeta termina justo encima de la
+    // barra inferior, para que el campo de texto no quede debajo de ella.
+    // En un teléfono solo se recalcula al dibujar o al girarlo: en Safari
+    // el alto de la ventana cambia al hacer scroll y la tarjeta saltaría.
+    // (No se compara el ancho de la ventana: mientras cargan las fuentes
+    // puede variar unos píxeles.)
+    // En pantalla completa la tarjeta está fija y no se puede medir su
+    // sitio en la página: se mide al volver.
+    if (chatFull) { chatSizedFor = ''; return; }
+    const orientation = window.matchMedia('(orientation: landscape)').matches ? 'landscape' : 'portrait';
+    if (fromResize && window.matchMedia('(pointer: coarse)').matches && orientation === chatSizedFor) return;
+    chatSizedFor = orientation;
+    let top = 0;
+    for (let el = chat; el; el = el.offsetParent) top += el.offsetTop; // posición real, sin animaciones
+    const nav = document.getElementById('mobile-nav');
+    const navShown = nav && getComputedStyle(nav).display !== 'none';
+    const limit = navShown ? nav.getBoundingClientRect().top - 12 : window.innerHeight - 20;
+    chat.style.setProperty('--chat-h', `${clamp(300, limit - top, 520)}px`);
+    return;
+  }
   const cols = document.querySelector('.dashboard-cols');
   const photo = document.getElementById('photo-widget');
   const top = cols ? cols.getBoundingClientRect().top + window.scrollY : chat.getBoundingClientRect().top + window.scrollY;
   const withPhoto = window.innerHeight - 48 - (photo ? photo.offsetHeight : 0); // 16 arriba + 16 de separación + 16 abajo
   const onEntry = window.innerHeight - top - 20;
-  const h = Math.round(Math.max(320, Math.min(620, withPhoto, onEntry)));
-  chat.style.setProperty('--chat-h', `${h}px`);
+  chat.style.setProperty('--chat-h', `${clamp(320, Math.min(withPhoto, onEntry), 620)}px`);
 }
 
 // ============================================================
@@ -6214,6 +6239,7 @@ function setChatFull(on) {
   if (!on) {
     const root = document.getElementById('chat-widget');
     if (root && root.contains(document.activeElement)) document.activeElement.blur();
+    sizeChatWidget(); // por si se giró el teléfono mientras estaba abierta
   }
 }
 
@@ -6235,8 +6261,13 @@ function syncChatFullViewport() {
   const vv = window.visualViewport;
   const h = vv ? vv.height : window.innerHeight;
   const w = vv ? vv.width : window.innerWidth;
-  root.style.setProperty('--vv-top', `${vv ? vv.offsetTop : 0}px`);
-  root.style.setProperty('--vv-h', `${h}px`);
+  // La tarjeta cubre TODA la pantalla, también detrás del teclado (si no,
+  // por la franja translúcida del teclado se ve la página de atrás). El
+  // contenido se mete en la zona visible con estos dos márgenes.
+  const top = vv ? vv.offsetTop : 0;
+  const layoutH = Math.max(window.innerHeight, document.documentElement.clientHeight);
+  root.style.setProperty('--vv-top', `${Math.max(0, Math.round(top))}px`);
+  root.style.setProperty('--kb', `${Math.max(0, Math.round(layoutH - top - h))}px`);
   // ¿Teclado arriba? Se compara con el alto visible más grande visto con
   // este ancho (al girar el teléfono se empieza de cero). Con el teclado
   // arriba no hace falta dejar hueco para la barra de inicio.
@@ -6370,29 +6401,11 @@ function renderChatSheet() {
         + '</div>';
     }
   } else if (s && s.type === 'attach') {
-    const recent = chatRecentStickers();
     html = head('Enviar')
       + '<div class="chat-acts">'
-      + act('new-photo', 'add_a_photo', 'Foto')
+      + act('new-photo', 'add_a_photo', 'Fotos')
       + act('nudge', 'favorite', 'Toque')
-      + act('pick-photo', 'photo_library', 'Del álbum')
-      + act('pick-trip', 'flight_takeoff', 'Viaje')
-      + '</div>'
-      + (recent.length
-        ? `<div class="chat-sheet-label">Stickers recientes</div><div class="chat-tray">${recent.map(st => `<button type="button" data-sticker="${escapeHtml(st.path)}" aria-label="Enviar este sticker"><img src="${escapeHtml(publicImageUrl(st.path))}" alt="" loading="lazy" /></button>`).join('')}</div>`
-        : '');
-  } else if (s && s.type === 'pick-photo') {
-    const photos = state.photos.slice(0, 30);
-    html = head('Compartir una foto del álbum')
-      + (photos.length
-        ? `<div class="chat-tray">${photos.map(ph => `<button type="button" data-photo="${escapeHtml(String(ph.id))}" aria-label="Compartir esta foto"><img src="${escapeHtml(publicImageUrl(ph.storage_path, { width: thumbWidth(72) }))}" alt="${escapeHtml(ph.caption || '')}" loading="lazy" /></button>`).join('')}</div>`
-        : '<div class="chat-sheet-empty">Aún no hay fotos en el álbum.</div>');
-  } else if (s && s.type === 'pick-trip') {
-    const trips = sortTripsForDisplay(state.trips);
-    html = head('Compartir un viaje')
-      + (trips.length
-        ? `<div class="chat-list">${trips.map(t => `<button type="button" data-trip="${escapeHtml(String(t.id))}"><span class="material-symbols-outlined">flight_takeoff</span><span><b>${escapeHtml(t.title || 'Viaje')}</b><small>${escapeHtml(t.start_date ? fmtTripRange(t) : '')}</small></span></button>`).join('')}</div>`
-        : '<div class="chat-sheet-empty">Aún no hay viajes.</div>');
+      + '</div>';
   } else if (s && s.type === 'note-list') {
     const lists = state.notes.filter(n => !n.archived_at && Array.isArray(n.checklist) && n.checklist.length);
     html = head('Añadir a una lista')
@@ -6410,21 +6423,12 @@ async function onChatSheetClick(e) {
   if (!s) return;
   let el;
   if ((el = e.target.closest('[data-emoji]'))) { toggleChatReaction(s.id, el.dataset.emoji); return; }
-  if ((el = e.target.closest('[data-sticker]'))) { setChatSheet(null); sendChatSimple(`[[sticker:${el.dataset.sticker}]]`, '📷 Te mandó una foto', 'enviar el sticker'); return; }
-  if ((el = e.target.closest('[data-photo]'))) { setChatSheet(null); sendChatSimple(`[[share:photo:${el.dataset.photo}]]`, '🖼️ Te compartió una foto del álbum', 'compartir la foto'); return; }
-  if ((el = e.target.closest('[data-trip]'))) {
-    const t = state.trips.find(t => String(t.id) === el.dataset.trip);
-    setChatSheet(null);
-    sendChatSimple(`[[share:trip:${el.dataset.trip}]]`, `✈️ Te compartió el viaje${t && t.title ? ` "${t.title}"` : ''}`, 'compartir el viaje');
-    return;
-  }
   if ((el = e.target.closest('[data-list]'))) { const id = s.id; setChatSheet(null); chatNoteToList(id, el.dataset.list); return; }
   if (!(el = e.target.closest('[data-act]'))) return;
   const act = el.dataset.act;
   if (act === 'close') { setChatSheet(null); return; }
   if (act === 'new-photo') { setChatSheet(null); $('#chat-photo-input').click(); return; }
   if (act === 'nudge') { setChatSheet(null); sendChatNudge(); return; }
-  if (act === 'pick-photo' || act === 'pick-trip') { setChatSheet({ type: act }); return; }
   if (act === 'reply') {
     chatReplyTo = s.id;
     setChatSheet(null);
@@ -6442,20 +6446,6 @@ async function onChatSheetClick(e) {
     return;
   }
   if (act === 'delete') { deleteChatMessage(s.id); }
-}
-
-// Stickers ya usados en el chat (míos o recibidos), sin repetir.
-function chatRecentStickers() {
-  const seen = new Set();
-  const out = [];
-  for (let i = state.chats.length - 1; i >= 0 && out.length < 12; i--) {
-    const m = state.chats[i];
-    const p = chatP(m);
-    if (p.kind !== 'sticker' || m._pending || seen.has(p.path)) continue;
-    seen.add(p.path);
-    out.push(p);
-  }
-  return out;
 }
 
 function renderChatReply() {
@@ -6499,7 +6489,7 @@ function chatDropTemp(temp) {
   renderChatBody({ stick: true });
 }
 
-// Texto ya armado (sticker repetido, tarjeta, toque…): guarda y avisa.
+// Texto ya armado (toque…): guarda y avisa.
 async function sendChatSimple(body, pushBody, errLabel, pushTitle) {
   if (chatSending) return false;
   chatSending = true;
@@ -6568,28 +6558,23 @@ function notifyChatMessage(title, preview) {
     .catch((e) => { console.warn('notify', e); chatNotifyState = 'error'; renderChatNotifyHint(); });
 }
 
-// ---- Fotos como stickers ----
-// El nombre del archivo lleva el tamaño (…-320x512.jpg) para reservar el
-// espacio de la burbuja antes de que la imagen cargue: así el scroll no
-// salta. PNG / WebP / GIF conservan la transparencia (salen como PNG); el
-// resto sale como JPEG.
-async function makeStickerFile(file) {
-  const url = URL.createObjectURL(file);
+// ---- Fotos ----
+// Se reducen igual que las del álbum (pero a CHAT_PHOTO_PX) y se suben
+// tal cual. El nombre del archivo lleva el tamaño (…-1200x1600.jpg) para
+// reservar el espacio de la burbuja antes de que la imagen cargue: así el
+// scroll no salta.
+async function prepareChatPhoto(file) {
+  const small = await shrinkImageForUpload(file, CHAT_PHOTO_PX);
+  const ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' })[small.type];
+  if (!ext) throw new Error('ese tipo de archivo no se puede enviar como foto');
+  const url = URL.createObjectURL(small);
   try {
     const img = new Image();
     img.src = url;
     try { await img.decode(); } catch { throw new Error('ese archivo no se puede leer como imagen'); }
-    const scale = Math.min(1, CHAT_STICKER_PX / Math.max(img.naturalWidth, img.naturalHeight));
-    const w = Math.max(1, Math.round(img.naturalWidth * scale));
-    const h = Math.max(1, Math.round(img.naturalHeight * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = w; canvas.height = h;
-    canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-    const keepAlpha = /png|webp|gif/i.test(file.type);
-    const type = keepAlpha ? 'image/png' : 'image/jpeg';
-    const blob = await new Promise(res => canvas.toBlob(res, type, 0.86));
-    if (!blob) throw new Error('no se pudo procesar la imagen');
-    return { blob, type, w, h, path: `sticker-${crypto.randomUUID()}-${w}x${h}.${keepAlpha ? 'png' : 'jpg'}` };
+    const w = img.naturalWidth || 1;
+    const h = img.naturalHeight || 1;
+    return { blob: small, type: small.type, w, h, path: `foto-${crypto.randomUUID()}-${w}x${h}.${ext}` };
   } finally { URL.revokeObjectURL(url); }
 }
 
@@ -6605,7 +6590,7 @@ function preloadImage(src, timeoutMs = 2500) {
   });
 }
 
-// Sube un archivo (sticker o audio) y guarda el mensaje que lo señala.
+// Sube un archivo (foto o audio) y guarda el mensaje que lo señala.
 // Si algo falla no queda ni burbuja ni archivo huérfano.
 async function sendChatUpload({ path, blob, type, body, pushBody, errLabel, localUrl, preload }) {
   if (chatSending) return false;
@@ -6645,19 +6630,19 @@ async function sendChatUpload({ path, blob, type, body, pushBody, errLabel, loca
   }
 }
 
-async function sendChatSticker(file) {
+async function sendChatPhoto(file) {
   if (chatSending) return;
-  let st;
-  try { st = await makeStickerFile(file); }
+  let ph;
+  try { ph = await prepareChatPhoto(file); }
   catch (e) { uiToast(`No se pudo enviar la foto: ${e.message || e}`, { error: true, duration: 5000 }); return; }
   await sendChatUpload({
-    path: st.path, blob: st.blob, type: st.type, body: `[[sticker:${st.path}]]`,
+    path: ph.path, blob: ph.blob, type: ph.type, body: `[[photo:${ph.path}]]`,
     pushBody: '📷 Te mandó una foto', errLabel: 'enviar la foto',
-    localUrl: URL.createObjectURL(st.blob), preload: true,
+    localUrl: URL.createObjectURL(ph.blob), preload: true,
   });
 }
 
-// Sticker en grande: toca en cualquier parte para cerrar.
+// Foto en grande: toca en cualquier parte para cerrar.
 function openStickerViewer(src) {
   let dlg = document.getElementById('sticker-viewer');
   if (!dlg) {
@@ -6836,9 +6821,9 @@ async function deleteChatMessage(id) {
     if (error) throw error;
     if (!data || !data.length) throw new Error('la base no borró el mensaje');
     const p = chatP(m);
-    if (p.kind === 'sticker' || p.kind === 'voice') {
+    if (p.kind === 'photo' || p.kind === 'voice') {
       // El archivo solo se borra si nadie más lo usa: otro mensaje (un
-      // sticker reenviado) o una nota creada a partir de él.
+      // mensaje con la misma foto) o una nota creada a partir de él.
       try {
         const inNote = state.notes.some(n => Array.isArray(n.images) && n.images.includes(p.path));
         const { data: others, error: othersErr } = await supabase.from('chats').select('id').eq('body', m.body).limit(1);
@@ -6869,11 +6854,8 @@ async function deleteChatMessage(id) {
 // ============================================================
 function renderChatNotes() {
   const root = $('#chat-notes');
-  const count = $('#chat-notes-count');
-  if (!root || !count) return;
+  if (!root) return;
   const notes = state.chatNotes;
-  count.textContent = notes.length ? String(notes.length) : '';
-  count.hidden = !notes.length;
   if (!notes.length) {
     root.innerHTML = '<div class="chat-empty">Aún no hay notas rápidas.<br/>En un mensaje, toca <span class="material-symbols-outlined">more_horiz</span> y elige «Nota rápida».</div>';
     return;
@@ -6883,11 +6865,11 @@ function renderChatNotes() {
     const p = chatP(m);
     const d = new Date(m.created_at);
     const when = d.toLocaleDateString('es', { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
-    const content = p.kind === 'sticker'
+    const content = p.kind === 'photo'
       ? `<img src="${escapeHtml(publicImageUrl(p.path))}" alt="Foto" width="${p.w}" height="${p.h}" loading="lazy" />`
       : p.kind === 'voice' ? chatVoiceHtml(p)
       : `<div class="chat-note-text">${linkify(chatPreview(m))}</div>`;
-    return `<div class="chat-note${p.kind === 'sticker' ? ' has-photo' : ''}">
+    return `<div class="chat-note${p.kind === 'photo' ? ' has-photo' : ''}">
       ${content}
       <div class="chat-note-meta">
         <span>${escapeHtml(m.author)} · ${escapeHtml(when)}</span>
@@ -6943,11 +6925,11 @@ async function chatNoteToNotes(id) {
   const text = chatPreview(m).trim();
   const long = text.length > 60;
   const payload = {
-    title: p.kind === 'sticker' ? 'Foto del chat' : (long ? `${text.slice(0, 57)}…` : text),
-    content: p.kind !== 'sticker' && long ? text : '',
+    title: p.kind === 'photo' ? 'Foto del chat' : (long ? `${text.slice(0, 57)}…` : text),
+    content: p.kind !== 'photo' && long ? text : '',
     content_is_rich: false,
     visibility: 'public',
-    links: [], images: p.kind === 'sticker' ? [p.path] : [], tags: [],
+    links: [], images: p.kind === 'photo' ? [p.path] : [], tags: [],
     pinned: false, checklist: [],
     created_by: me, seen_by: [me],
   };
@@ -7304,13 +7286,12 @@ function renderChatBody(opts = {}) {
       + '</span>';
     const state2 = `${m._pending ? ' pending' : ''}${selected === String(m.id) ? ' is-selected' : ''}`;
 
-    if (p.kind === 'sticker') {
-      // Sin burbuja: la foto pegada sobre el chat, un poco torcida.
-      const k = 150 / Math.max(p.w, p.h);
-      const tilt = (p.path.charCodeAt(8) % 2 ? 1 : -1) * (mine ? 2.5 : 2); // estable por archivo
-      div.className = `chat-sticker ${side}${p.cutout ? ' cutout' : ''}${state2}`;
+    if (p.kind === 'photo') {
+      // Sin burbuja: la foto sola, con la hora debajo.
+      const k = Math.min(1, 230 / p.w, 300 / p.h);
+      div.className = `chat-photo ${side}${state2}`;
       div.innerHTML = `<img src="${escapeHtml(m._localUrl || publicImageUrl(p.path))}" alt="Foto"`
-        + ` width="${Math.round(p.w * k)}" height="${Math.round(p.h * k)}" style="--tilt:${tilt}deg" />${meta}`;
+        + ` width="${Math.max(1, Math.round(p.w * k))}" height="${Math.max(1, Math.round(p.h * k))}" />${meta}`;
     } else if (p.kind === 'share') {
       div.className = `chat-card ${side}${state2}`;
       div.innerHTML = chatShareHtml(p) + meta;

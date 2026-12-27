@@ -2393,11 +2393,10 @@ dialog.lightbox .lb-tag-add .material-symbols-outlined { font-size: 14px; }
   color: var(--text);
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
-  /* Always full size. Stacked layouts (phone, tablet) use this fixed
-     height; side by side, sizeChatWidget() sets --chat-h so the chat and
-     the photo under it fit the sticky column together. */
-  height: min(520px, 70vh);
-  height: min(520px, 70dvh);
+  /* Always full size; sizeChatWidget() sets --chat-h. On a phone the card
+     ends right above the bottom bar; side by side, the chat and the photo
+     under it fit the sticky column together. */
+  height: var(--chat-h, min(520px, 70vh));
   flex: none;
   display: flex; flex-direction: column; overflow: hidden;
 }
@@ -2416,8 +2415,12 @@ body.chat-full-lock { overflow: hidden; }
 @media (max-width: 980px) {
   .chat-widget.is-full {
     position: fixed; z-index: 60;
-    left: 0; right: 0; top: var(--vv-top, 0px);
-    width: auto; height: var(--vv-h, 100dvh);
+    inset: 0; width: auto; height: auto;
+    /* Covers the whole screen, keyboard area included, so nothing of the
+       page shows through the keyboard's translucent strip; these paddings
+       (from JS) keep header and composer inside the visible part. */
+    padding-top: var(--vv-top, 0px);
+    padding-bottom: var(--kb, 0px);
     border: 0; border-radius: 0; box-shadow: none;
     /* the Inicio entrance animation must not offset or fade it */
     animation: none !important; opacity: 1 !important; transform: none !important;
@@ -2479,11 +2482,6 @@ body.chat-full-lock { overflow: hidden; }
 .chat-widget .chat-tabs button.active { background: #fff; color: var(--text); box-shadow: 0 1px 3px rgba(74, 69, 66, 0.18); }
 @media (max-width: 360px) {
   .chat-widget .chat-tabs button { padding: 0.32rem 0.5rem; font-size: 0.76rem; }
-}
-.chat-widget .chat-tab-count {
-  min-width: 1.15rem; padding: 0 0.3rem; border-radius: 999px;
-  background: var(--accent); color: var(--on-accent);
-  font-size: 0.66rem; font-weight: 700; line-height: 1.15rem; text-align: center;
 }
 .chat-widget .chat-online {
   width: 8px; height: 8px; border-radius: 999px; flex: none;
@@ -2556,7 +2554,7 @@ body.chat-full-lock { overflow: hidden; }
 .chat-more-btn .material-symbols-outlined { font-size: 16px; }
 .chat-more-btn:hover { opacity: 1; }
 .chat-saved { font-size: 13px; margin-right: 0.1rem; }
-.chat-bubble.theirs .chat-saved, .chat-sticker .chat-saved, .chat-card .chat-saved { color: var(--accent); }
+.chat-bubble.theirs .chat-saved, .chat-photo .chat-saved, .chat-card .chat-saved { color: var(--accent); }
 .chat-widget .is-selected { outline: 2px solid var(--accent); outline-offset: 2px; }
 .chat-widget .flash { animation: chat-flash 1.6s ease; }
 @keyframes chat-flash {
@@ -2719,14 +2717,6 @@ body.chat-full-lock { overflow: hidden; }
 .chat-act .material-symbols-outlined { font-size: 20px; }
 .chat-act.is-on { color: var(--accent); }
 .chat-act.danger { color: var(--danger); }
-.chat-sheet-label { margin: 0.6rem 0 0.3rem; font-size: 0.68rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-dim); }
-.chat-tray { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 0.35rem; }
-.chat-tray button {
-  aspect-ratio: 1; padding: 0; overflow: hidden;
-  background: var(--surface-alt); border: 1px solid var(--border); border-radius: 10px; cursor: pointer;
-}
-.chat-tray button:hover { border-color: var(--accent); }
-.chat-tray img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .chat-list { display: flex; flex-direction: column; gap: 0.3rem; }
 .chat-list button {
   display: flex; align-items: center; gap: 0.6rem; text-align: left;
@@ -2808,30 +2798,22 @@ body.chat-full-lock { overflow: hidden; }
 }
 .chat-widget .chat-input input::placeholder { color: rgba(74, 69, 66, 0.6); }
 .chat-widget .chat-input input:focus { border-color: var(--accent); }
-/* Stickers: a photo with no bubble, stuck onto the chat slightly askew. */
-.chat-sticker {
-  display: flex; flex-direction: column; gap: 0.3rem;
-  margin: 0.35rem 0.3rem;
+/* Photos: no bubble, just the picture with the time under it. */
+.chat-photo {
+  display: flex; flex-direction: column; gap: 0.25rem;
+  max-width: 82%; margin: 0.15rem 0;
   font-size: 0.64rem; color: var(--text-dim);
 }
-.chat-sticker.mine { align-self: flex-end; align-items: flex-end; }
-.chat-sticker.theirs { align-self: flex-start; align-items: flex-start; }
-.chat-sticker img {
+.chat-photo.mine { align-self: flex-end; align-items: flex-end; }
+.chat-photo.theirs { align-self: flex-start; align-items: flex-start; }
+.chat-photo img {
   display: block; max-width: 100%; height: auto;
-  border: 3px solid #fff; border-radius: 14px;
-  background: var(--surface-2);
-  box-shadow: 0 3px 10px rgba(74, 69, 66, 0.28);
-  transform: rotate(var(--tilt, 0deg));
+  border-radius: 14px; background: var(--surface-2);
   cursor: zoom-in;
 }
-/* Transparent images are already cut out: no frame, shadow follows the shape. */
-.chat-sticker.cutout img {
-  border: 0; border-radius: 0; background: none; box-shadow: none;
-  filter: drop-shadow(0 3px 5px rgba(74, 69, 66, 0.35));
-}
-.chat-sticker.pending img { opacity: 0.6; }
-.chat-sticker .bubble-meta { display: inline-flex; align-items: center; gap: 0.15rem; white-space: nowrap; }
-.chat-sticker .read-mark { font-size: 13px; }
+.chat-photo.pending img { opacity: 0.6; }
+.chat-photo .bubble-meta { display: inline-flex; align-items: center; gap: 0.15rem; white-space: nowrap; }
+.chat-photo .read-mark { font-size: 13px; }
 
 dialog.sticker-viewer {
   position: fixed; inset: 0; margin: 0; padding: 0; border: 0;
@@ -4169,16 +4151,17 @@ input.expense-split { width: 100%; height: 32px; margin: 0; accent-color: var(--
 .stats-widget .stat-cell[data-stat="balance"] { cursor: pointer; }
 .stats-widget .stat-cell[data-stat="balance"] .stat-value { white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (max-width: 760px) {
-  /* A money figure does not fit in a third of a phone screen: the
-     balance gets its own full-width row under the other cards. */
-  .stats-widget { flex-wrap: wrap; }
-  .stats-widget .stat-cell[data-stat="balance"] {
+  /* Four cards: the balance is one more cell of the 2x2 grid. */
+  .stats-widget .stat-cell[data-stat="balance"] .stat-value { font-size: 1.35rem; }
+  /* Three cards: a money figure does not fit in a third of the screen,
+     so the balance takes its own row under the other two. */
+  .stats-widget:not(:has(> .stat-cell:nth-child(4))) .stat-cell[data-stat="balance"] {
     flex: 1 0 100%; order: 9;
     flex-direction: row; align-items: baseline; justify-content: flex-start; gap: 0.55rem;
     border-right: 0; border-top: 1px solid rgba(255, 255, 255, 0.08);
     margin-top: 0.4rem; padding-top: 0.75rem;
   }
-  .stats-widget .stat-cell[data-stat="balance"] .stat-value { font-size: 1.5rem; }
+  .stats-widget:not(:has(> .stat-cell:nth-child(4))) .stat-cell:has(+ .stat-cell[data-stat="balance"]) { border-right: 1px solid rgba(255, 255, 255, 0.08); }
 }
 @media (prefers-reduced-motion: reduce) {
   .notes-fab { transition: none; }
