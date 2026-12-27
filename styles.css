@@ -2419,16 +2419,21 @@ body.chat-full-lock { overflow: hidden; }
     left: 0; right: 0; top: var(--vv-top, 0px);
     width: auto; height: var(--vv-h, 100dvh);
     border: 0; border-radius: 0; box-shadow: none;
-    padding-top: env(safe-area-inset-top, 0px);
     /* the Inicio entrance animation must not offset or fade it */
     animation: none !important; opacity: 1 !important; transform: none !important;
   }
+  /* Dark app bar. iOS tints the status-bar area black (it follows the
+     page background) and blurs a little below it, which washed out a
+     light header. Dark on dark blends with it, keeps the white clock
+     readable, and the extra top padding keeps the name clear of the blur. */
   .chat-widget.is-full .chat-full-head {
-    flex: none; display: flex; align-items: center; gap: 0.55rem;
-    padding: 0.45rem 0.7rem 0.45rem 0.35rem;
-    border-bottom: 1px solid var(--border);
+    flex: none; display: flex; align-items: center; gap: 0.6rem;
+    padding: calc(env(safe-area-inset-top, 0px) + 0.7rem) 0.8rem 0.6rem 0.35rem;
+    background: linear-gradient(180deg, #000000 0%, #000000 env(safe-area-inset-top, 0px), #1f2e26 100%);
+    color: #f9f6f0;
   }
-  .chat-widget.is-full .chat-full-head .chat-icon-btn { width: 40px; height: 40px; }
+  .chat-widget.is-full .chat-full-head .chat-icon-btn { width: 40px; height: 40px; color: #f9f6f0; }
+  .chat-widget.is-full .chat-full-head .chat-icon-btn:hover { background: rgba(249, 246, 240, 0.14); color: #f9f6f0; }
   .chat-full-avatar {
     flex: none; width: 36px; height: 36px; border-radius: 999px; overflow: hidden;
     display: grid; place-items: center;
@@ -2437,9 +2442,9 @@ body.chat-full-lock { overflow: hidden; }
   .chat-full-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .chat-full-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
   .chat-full-who b { font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chat-full-who small { font-size: 0.72rem; color: var(--text-dim); }
+  .chat-full-who small { font-size: 0.72rem; color: rgba(249, 246, 240, 0.72); }
   .chat-full-who small:empty { display: none; }
-  .chat-full-who small.is-typing { color: var(--accent); }
+  .chat-full-who small.is-typing { color: #f0a58c; }
   /* "escribiendo…" lives in the header here, so the row above the composer is not needed */
   .chat-widget.is-full .chat-typing { display: none !important; }
   .chat-widget.is-full .chat-body { padding: 0.8rem 0.8rem 0.6rem; }
