@@ -15,6 +15,9 @@
 // Supabase, así que quien autentica es la clave de MENSAJE_RAPIDO_TOKENS.
 //
 // Petición:  POST  { "token": "...", "texto": "..." }
+//            Se acepta como JSON o como formulario, y los nombres de los
+//            campos no distinguen mayúsculas (el teclado del iPhone pone
+//            "Token" solo). Si algo no cuadra, la respuesta dice qué llegó.
 // Respuesta: JSON  { ok, mensaje, avisos }   ("mensaje" es lo que muestra el atajo)
 
 const VAPID_PUBLIC_DEFAULT = "BFs0JOyzbZuLCjxB-_3dIgPqtSlG0iOo37Cqn6CjkwDU7IDEPkJHOgrBEOtO6QFhHxicnRT9QrfRoIq87Ky79d8";
@@ -35,6 +38,32 @@ export function parseTokens(raw) {
     .filter((t) => t && t.name && t.token.length >= 16); // claves cortas no cuentan
 }
 
+// Lee los campos vengan como vengan: JSON, formulario o multipart. Devuelve
+// { nombre-en-minúsculas: texto }. Nunca lanza.
+export async function readFields(req) {
+  const out = {};
+  const put = (k, v) => {
+    if (typeof v === "string" || typeof v === "number") out[String(k).trim().toLowerCase()] = String(v);
+  };
+  try {
+    const type = (req.headers.get("content-type") || "").toLowerCase();
+    if (type.includes("multipart/form-data")) {
+      for (const [k, v] of (await req.formData()).entries()) put(k, typeof v === "string" ? v : "");
+    } else {
+      const raw = await req.text();
+      let parsed = null;
+      try { parsed = JSON.parse(raw); } catch { /* no es JSON */ }
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) for (const k of Object.keys(parsed)) put(k, parsed[k]);
+      else if (raw.includes("=")) for (const [k, v] of new URLSearchParams(raw)) put(k, v);
+    }
+  } catch { /* cuerpo ilegible: se trata como vacío */ }
+  return out;
+}
+
+const pick = (fields, names) => { for (const n of names) if (n in fields) return fields[n]; return ""; };
+// Quita lo que se cuela al copiar y pegar: espacios, saltos, comillas, caracteres invisibles.
+const tidy = (v) => String(v || "").replace(/[\u200B-\u200D\uFEFF\u00A0]/g, "").trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, "").trim();
+
 // Compara sin revelar por el tiempo cuánto acertó.
 function sameSecret(a, b) {
   const x = new TextEncoder().encode(a);
@@ -51,17 +80,26 @@ export async function handle(req, deps) {
   const tokens = parseTokens(deps.env("MENSAJE_RAPIDO_TOKENS"));
   if (!tokens.length) return json(500, { ok: false, mensaje: "Falta configurar MENSAJE_RAPIDO_TOKENS en Supabase." });
 
-  let input = {};
-  try { input = await req.json(); } catch { /* cuerpo vacío o no JSON */ }
-  const given = typeof input.token === "string" ? input.token.trim() : "";
+  const fields = await readFields(req);
+  const given = tidy(pick(fields, ["token", "clave", "key"]));
+  // Si se pegó "Mayck:clave" (como en el secreto), vale la parte de la clave.
+  const candidates = [given];
+  if (given.includes(":")) candidates.push(given.slice(given.indexOf(":") + 1).trim());
   let author = null;
-  for (const t of tokens) if (sameSecret(given, t.token)) author = t.name; // recorre todos: mismo tiempo
+  for (const t of tokens) for (const c of candidates) if (sameSecret(c, t.token)) author = t.name; // recorre todos: mismo tiempo
   if (!author) {
     await deps.wait(1000); // frena los intentos a ciegas
-    return json(401, { ok: false, mensaje: "Clave incorrecta: revisa el token del atajo." });
+    // Dice qué llegó (nunca la clave) para poder arreglar el atajo.
+    const names = Object.keys(fields);
+    const mensaje = !names.length
+      ? "No llegó ningún dato. En \"Obtener contenido de URL\": Método POST, Cuerpo de la solicitud JSON, con los campos token y texto."
+      : !given
+        ? `Falta el campo "token". Llegaron estos campos: ${names.join(", ")}.`
+        : `Clave incorrecta (llegó una de ${given.length} caracteres). Cópiala de nuevo, completa y sin espacios.`;
+    return json(401, { ok: false, mensaje });
   }
 
-  const texto = typeof input.texto === "string" ? input.texto.trim() : "";
+  const texto = String(pick(fields, ["texto", "text", "mensaje", "message"]) || "").trim();
   if (!texto) return json(400, { ok: false, mensaje: "El mensaje está vacío." });
   if (texto.length > MAX_CHARS) return json(400, { ok: false, mensaje: `El mensaje es muy largo (máximo ${MAX_CHARS} caracteres).` });
 
